@@ -147,6 +147,7 @@ class MemoryApi {
   nextModuleId = 800;
   nextChecklistId = 900;
   nextLinkId = 5000;
+  copyFailuresRemaining = 0;
 
   seedDefaults() {
     this.phaseTemplates.set(61, phaseTemplateWire(61, 'TPL-DEFAULT', '默认项目模板'));
@@ -166,6 +167,61 @@ class MemoryApi {
 
   matching(method, pattern) {
     return this.calls.filter(call => call.method === method && pattern.test(call.path));
+  }
+
+  copyPhaseTree(sourceId, payload) {
+    const source = this.phaseTemplates.get(sourceId);
+    if (!source) return json({ detail: '项目模板源数据不存在。' }, 404);
+    if (this.copyFailuresRemaining > 0) {
+      this.copyFailuresRemaining -= 1;
+      return json({ detail: '模拟事务复制失败' }, 500);
+    }
+    const baseCode = `${source.code}-draft`.toLowerCase();
+    let copiedCode = baseCode;
+    for (let index = 2; [...this.phaseTemplates.values()].some(item => item.code === copiedCode); index += 1) {
+      copiedCode = `${baseCode}-${index}`;
+    }
+    const copied = phaseTemplateWire(this.nextPhaseTemplateId += 1, copiedCode, payload.name || `${source.name} 草稿`, {
+      ...clone(source),
+      id: this.nextPhaseTemplateId,
+      code: copiedCode,
+      name: payload.name || `${source.name} 草稿`,
+      is_active: false,
+      metadata: {
+        ...(source.metadata ?? {}),
+        copied_from: { type: 'phase_template', id: source.id, code: source.code, version: source.version }
+      }
+    });
+    this.phaseTemplates.set(copied.id, copied);
+    for (const sourceChecklist of [...this.checklists.values()].filter(item => Number(item.phase_template) === sourceId)) {
+      const copiedItems = (sourceChecklist.items ?? []).map(item => ({
+        ...clone(item), link_id: this.nextLinkId += 1
+      }));
+      const copiedChecklist = checklistWire(
+        this.nextChecklistId += 1,
+        copied.id,
+        sourceChecklist.module,
+        sourceChecklist.phase_key,
+        `${copied.code}-${sourceChecklist.code}`,
+        copiedItems,
+        {
+          ...clone(sourceChecklist),
+          id: this.nextChecklistId,
+          phase_template: copied.id,
+          code: `${copied.code}-${sourceChecklist.code}`,
+          items: copiedItems,
+          metadata: {
+            ...(sourceChecklist.metadata ?? {}),
+            copied_from: {
+              type: 'checklist_template', id: sourceChecklist.id, code: sourceChecklist.code,
+              phase_template_id: source.id
+            }
+          }
+        }
+      );
+      this.checklists.set(copiedChecklist.id, copiedChecklist);
+    }
+    return json(clone(copied), 201);
   }
 
   rebuildLinks(checklist, items) {
@@ -199,7 +255,11 @@ class MemoryApi {
       this.phaseTemplates.set(row.id, row);
       return json({ data: clone(row) }, 201);
     }
-    let match = path.match(/^\/phase-templates\/(\d+)\/$/);
+    let match = path.match(/^\/phase-templates\/(\d+)\/copy\/$/);
+    if (match && method === 'POST') {
+      return this.copyPhaseTree(Number(match[1]), JSON.parse(call.body || '{}'));
+    }
+    match = path.match(/^\/phase-templates\/(\d+)\/$/);
     if (match) {
       const row = this.phaseTemplates.get(Number(match[1]));
       if (!row) return json({ detail: '项目模板源数据不存在。' }, 404);
@@ -476,38 +536,11 @@ function viewProps() {
       await api.deletePhaseTemplate(template.id);
       await reload();
     },
-    // Mirrors the App container copy flow: client-side create loop + set-items per checklist.
+    // Mirrors the App container contract: one backend action owns the full copy transaction.
     onCopyPhaseTemplate: async template => {
-      const copiedPhaseTemplate = await api.createPhaseTemplate({
-        code: `${template.code}-draft`,
-        name: `${template.name} 草稿`,
-        version: template.version ?? 1,
-        description: template.description ?? '',
-        isActive: false,
-        phaseDefinitions: template.phaseDefinitions ?? [],
-        metadata: {}
-      });
-      for (const checklist of data.checklistTemplates.filter(item => String(item.phaseTemplateId) === String(template.id))) {
-        const copied = await api.createChecklistTemplate({
-          code: `${copiedPhaseTemplate.code}-${checklist.code}`,
-          name: checklist.name || checklist.title,
-          moduleId: checklist.moduleId,
-          phaseTemplateId: copiedPhaseTemplate.id,
-          phaseKey: checklist.phaseKey ?? '',
-          version: checklist.version ?? 1,
-          isActive: checklist.isActive !== false,
-          metadata: {}
-        });
-        if (checklist.items?.length) {
-          await api.setChecklistTemplateItems(copied.id, checklist.items.map((item, index) => ({
-            entryId: item.entryId,
-            sortOrder: item.sortOrder ?? (index + 1) * 10,
-            isEnabled: item.isEnabled !== false
-          })));
-        }
-      }
+      const copied = await api.copyPhaseTemplate(template.id);
       await reload();
-      return copiedPhaseTemplate;
+      return copied;
     },
     onCreateChecklistTemplate: async input => {
       const created = await api.createChecklistTemplate(input);
@@ -719,22 +752,64 @@ try {
     await until(() => container().textContent.includes('tpl-default-mod-b-design'), 'Matrix must show the new checklist');
   });
 
-  await run('phase template copy: creates the draft and re-links items through set-items', async () => {
+  await run('phase template copy: one atomic action clones the draft and all checklist links', async () => {
     await mount();
     await click(byAria('配置项目模板 默认项目模板'));
     await until(() => Boolean(dialogByTitle('项目模板 · 默认项目模板')), 'Phase template drawer did not open');
     await click(button('复制草稿', dialogByTitle('项目模板 · 默认项目模板')));
-    await until(() => backend.matching('POST', /\/phase-templates\/$/).length === 1, 'Copy must create the draft phase template');
-    const draftCreate = JSON.parse(backend.matching('POST', /\/phase-templates\/$/)[0].body);
-    assert.equal(draftCreate.is_active, false);
-    assert.equal(draftCreate.phase_definitions.length, 2);
-    await until(() => backend.matching('POST', /\/checklist-templates\/$/).length === 2, 'Copy must clone both checklists');
-    const setItemsCalls = backend.matching('POST', /set-items\/$/);
-    assert.equal(setItemsCalls.length, 1, 'Only the checklist with items needs set-items');
-    const copiedItems = JSON.parse(setItemsCalls[0].body);
-    assert.deepEqual(copiedItems.items.map(item => item.entry_id), [501], 'Copy must re-link the source library entries');
+    await until(() => backend.matching('POST', /\/phase-templates\/61\/copy\/$/).length === 1, 'Copy must call the phase-template copy action once');
+    assert.equal(backend.matching('POST', /\/phase-templates\/$/).length, 0, 'Copy must not emulate a transaction with phase-template POST');
+    assert.equal(backend.matching('POST', /\/checklist-templates\/$/).length, 0, 'Copy must not POST each checklist from the browser');
+    assert.equal(backend.matching('POST', /set-items\/$/).length, 0, 'Copy must not re-link each checklist from the browser');
+    const copied = [...backend.phaseTemplates.values()].find(item => item.code === 'tpl-default-draft');
+    assert.ok(copied, 'The backend action returns and stores the copied draft');
+    assert.equal(copied.is_active, false);
+    assert.equal(copied.phase_definitions.length, 2);
+    assert.equal(copied.metadata.copied_from.id, 61);
+    const copiedChecklists = [...backend.checklists.values()].filter(item => item.phase_template === copied.id);
+    assert.equal(copiedChecklists.length, 2, 'The copied draft includes both source checklists');
+    assert.deepEqual(copiedChecklists.flatMap(item => item.items.map(link => link.entry_id)), [501], 'Copy retains source library links');
     await until(() => dialogByTitle('项目模板 · 默认项目模板 草稿'), 'Drawer must open the copied draft');
     await until(() => container().textContent.includes('默认项目模板 草稿'), 'List must show the copied draft');
+  });
+
+  await run('phase template copy: failure stays on the source and retry issues only the same atomic action', async () => {
+    await mount();
+    backend.copyFailuresRemaining = 1;
+    await click(byAria('配置项目模板 默认项目模板'));
+    await until(() => Boolean(dialogByTitle('项目模板 · 默认项目模板')), 'Phase template drawer did not open');
+
+    await click(button('复制草稿', dialogByTitle('项目模板 · 默认项目模板')));
+    await until(() => dialogByTitle('项目模板 · 默认项目模板')?.textContent.includes('模拟事务复制失败'), 'The source drawer must surface the failed copy');
+    assert.equal(backend.matching('POST', /\/phase-templates\/61\/copy\/$/).length, 1);
+    assert.equal(backend.phaseTemplates.size, 1, 'A failed request must not leave a browser-visible partial phase template');
+    assert.equal(backend.checklists.size, 2, 'A failed request must not leave partial checklists');
+
+    await click(button('复制草稿', dialogByTitle('项目模板 · 默认项目模板')));
+    await until(() => dialogByTitle('项目模板 · 默认项目模板 草稿'), 'Retry must open the single completed draft');
+    assert.equal(backend.matching('POST', /\/phase-templates\/61\/copy\/$/).length, 2, 'Retry repeats the same atomic action');
+    assert.equal(backend.phaseTemplates.size, 2, 'Failure followed by retry creates exactly one draft');
+    assert.equal(backend.checklists.size, 4, 'Failure followed by retry creates exactly the two copied checklists');
+    assert.equal(backend.matching('POST', /\/phase-templates\/$/).length, 0);
+    assert.equal(backend.matching('POST', /\/checklist-templates\/$/).length, 0);
+    assert.equal(backend.matching('POST', /set-items\/$/).length, 0);
+  });
+
+  await run('App copy wiring (bounded AST): container delegates to the atomic service without legacy write loops', async () => {
+    const sourceText = await readFile(appPath, 'utf8');
+    const sourceFile = ts.createSourceFile(appPath, sourceText, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
+    let handler;
+    const visit = node => {
+      if (ts.isVariableDeclaration(node) && node.name.getText(sourceFile) === 'handleCopyPhaseTemplateConfig') handler = node;
+      ts.forEachChild(node, visit);
+    };
+    visit(sourceFile);
+    assert.ok(handler, 'App must retain the phase-template copy handler');
+    const body = handler.getText(sourceFile);
+    assert.match(body, /copyPhaseTemplate\(template\.id\)/, 'App must call the backend copy action');
+    for (const forbidden of ['createPhaseTemplate(', 'createChecklistTemplate(', 'setChecklistTemplateItems(']) {
+      assert.ok(!body.includes(forbidden), `Atomic copy handler must not call ${forbidden}`);
+    }
   });
 
   process.stdout.write(`${passed} template drawer scenarios passed\n`);
