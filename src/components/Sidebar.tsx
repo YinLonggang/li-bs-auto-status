@@ -95,9 +95,9 @@ export default function Sidebar({
             <span className="whitespace-nowrap">BIW WELDING OPS INTELLIGENCE</span>
           </div>
           <div className="text-base font-semibold leading-snug text-ink">
-            <span className="whitespace-nowrap">理想BIW焊接产线</span>
+            <span className="whitespace-nowrap">理想BIW焊装产线</span>
             <wbr />
-            <span className="whitespace-nowrap">运营智能平台</span>
+            <span className="whitespace-nowrap">开发智能平台</span>
           </div>
           <div className="text-xs text-ink-muted">项目状态中心</div>
         </div>

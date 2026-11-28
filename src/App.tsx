@@ -61,6 +61,7 @@ import {
   createKeyIssue,
   createProject,
   createProjectPhase,
+  copyPhaseTemplate,
   deleteAttachment,
   deleteCheckItemLibraryEntry,
   deleteChecklistTemplate,
@@ -10770,65 +10771,8 @@ export default function App() {
 
   const handleCopyPhaseTemplateConfig = async (template: PhaseTemplate) => {
     if (!canWrite) throw new Error('当前账号没有写权限，已保留只读访问。');
-    const sourceChecklists = workspace.checklistTemplates.filter(item =>
-      idOf(item.phaseTemplateId) === idOf(template.id)
-    );
-    const copiedCode = makeUniqueTemplateCode(
-      `${template.code}-draft`,
-      workspace.phaseTemplates.map(item => item.code)
-    );
     try {
-      const copiedPhaseTemplate = await createPhaseTemplate({
-        code: copiedCode,
-        name: `${template.name} 草稿`,
-        version: template.version ?? 1,
-        description: template.description ?? '',
-        isActive: false,
-        phaseDefinitions: phaseDefinitionsOf(template),
-        metadata: {
-          ...(template.metadata ?? {}),
-          copied_from: {
-            type: 'phase_template',
-            id: template.id,
-            code: template.code,
-            version: template.version ?? 1
-          }
-        }
-      });
-      const checklistCodes = workspace.checklistTemplates.map(item => item.code);
-      for (const checklist of sourceChecklists) {
-        const copiedChecklistCode = makeUniqueTemplateCode(
-          `${copiedCode}-${checklist.code}`,
-          checklistCodes
-        );
-        checklistCodes.push(copiedChecklistCode);
-        const copiedChecklist = await createChecklistTemplate({
-          code: copiedChecklistCode,
-          name: checklist.name || checklist.title,
-          moduleId: checklist.moduleId,
-          phaseTemplateId: copiedPhaseTemplate.id,
-          phaseKey: checklist.phaseKey ?? '',
-          version: checklist.version ?? 1,
-          isActive: checklist.isActive !== false,
-          metadata: {
-            ...(checklist.metadata ?? {}),
-            copied_from: {
-              type: 'checklist_template',
-              id: checklist.id,
-              code: checklist.code,
-              phase_template_id: template.id
-            }
-          }
-        });
-        const sourceItems = checklistItemsOf(checklist);
-        if (sourceItems.length) {
-          await setChecklistTemplateItems(copiedChecklist.id, sourceItems.map((item, index) => ({
-            entryId: item.entryId,
-            sortOrder: item.sortOrder ?? (index + 1) * 10,
-            isEnabled: item.isEnabled !== false
-          })));
-        }
-      }
+      const copiedPhaseTemplate = await copyPhaseTemplate(template.id);
       await loadData();
       return copiedPhaseTemplate;
     } catch (err) {
@@ -11684,7 +11628,7 @@ export default function App() {
             <div className="flex w-full min-w-0 items-center gap-3 sm:w-auto sm:flex-1">
               <MobileMenuButton onClick={() => setSidebarOpen(true)} />
               <div className="min-w-0">
-                <p className="kicker">理想BIW焊接产线运营智能平台-AutoStatus</p>
+                <p className="kicker">理想BIW焊装产线开发智能平台-AutoStatus</p>
                 <h1 className="truncate text-lg font-semibold sm:text-xl">
                   Auto Status 自动化项目状态
                 </h1>

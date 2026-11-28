@@ -2024,6 +2024,18 @@ export async function createPhaseTemplate(input: CreatePhaseTemplateInput) {
   ));
 }
 
+export async function copyPhaseTemplate(
+  templateId: string | number,
+  input: { code?: string; name?: string } = {}
+) {
+  return normalizePhaseTemplate(unwrap(
+    await apiRequest<ApiEnvelope<unknown> | unknown>(`/phase-templates/${templateId}/copy/`, {
+      method: 'POST',
+      body: JSON.stringify(input)
+    })
+  ));
+}
+
 export async function updatePhaseTemplate(
   templateId: string | number,
   input: UpdatePhaseTemplateInput
