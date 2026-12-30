@@ -1,14 +1,31 @@
 ---
 status: stable
 owner: li-bs-auto-status
-updated: 2026-10-01
+updated: 2026-12-30
+kind: navigation
 ---
 
 # li-bs-auto-status 文档索引
 
+## 按任务阅读
+
+- 当前功能、运行与验证：[项目 README](../README.md)。
+- 实际命令：[package.json](../package.json)；页面与接口调用：[src](../src/)。
+- 实现约束：[AGENTS](../AGENTS.md)。
+
+以下既有专题与数字目录保留导航兼容；历史计划、原型验收和归档不代表当前实现。新增正文按职责落位，不再复制无内容的 00—07 目录。
+
+
 [返回主仓文档索引](../../docs/INDEX.md)
 
 本仓为 Auto Status 前端 SPA。当前采用轻量文档入口，后续新增设计、运维或 ADR 文档时按主仓文档治理规则归档。
+
+## 当前实现依据
+
+- [页面入口](../src/App.tsx)与[服务层](../src/services/)：现行页面、请求和权限显示。
+- [后端唯一契约](../../li_sicar/api/li-bs-auto-status/v1/README.md)：接口与服务端授权。
+- [构建与测试脚本](../package.json)：实际可执行命令。
+
 
 ## 组件参考
 
@@ -38,13 +55,13 @@ updated: 2026-10-01
 - 网络保护只允许 API 与 SPA 两个本机 origin，阻断所有附件请求及非预期写入。只读场景仅在显式获准时，经生产 service 对指定合成检查项发出无效字段类型的拒绝探针；必须 403 且保持登录。附件或非预期写入被阻断、页面错误、缺少变体或超时都判失败，不将“已拦截”当通过。
 - `PERM_BROWSER_OUTPUT` 必须是忽略目录中的新 JSON 文件，已有文件在网络请求前拒绝。`controlled-dev-browser` 的 `PASS / complete=true` 只说明当前一态的四个 UI 组合通过，不替代 API 写入、另外两态或最终身份恢复。统一汇总由根控制器完成。
 
-`npm run test:permission-regression` 同时覆盖 strict API 的合成 HTTP 回归和浏览器请求保护，不启动真实浏览器或 dev 服务。[后端隔离 HTTP 附件测试](../../li_sicar/li_bs_auto_status/tests/test_attachment_permissions_http.py) 则以临时数据库、缓存和真实临时文件测试原有授权链路，不等同于公司 dev、真实 IDaaS 登录或共享附件验收。各层实际执行结果与限制见[当日记录](../memory/2026-09-30.md)。
+`npm run test:permission-regression` 同时覆盖 strict API 的合成 HTTP 回归和浏览器请求保护，不启动真实浏览器或 dev 服务。[后端隔离 HTTP 附件测试](../../li_sicar/li_bs_auto_status/tests/test_attachment_permissions_http.py) 则以临时数据库、缓存和真实临时文件测试原有授权链路，不等同于公司 dev、真实 IDaaS 登录或共享附件验收。各层实际执行结果与限制见当日记录（旧工作记忆已过保留期，见 Git 历史）。
 
 ## 记忆目录
 
-- [2026-10-01 配置中心抽屉与受控物理删除：实施与回归记录](../memory/2026-10-01.md)
-- [2026-09-30 检查项与附件：dev 验收记录与 Git 交付边界](../memory/2026-09-30.md)
-- [2026-09-29 甘特、列表抽屉、检查项与附件验收进展（历史）](../memory/2026-09-29.md)
+- 2026-10-01 配置中心抽屉与受控物理删除：实施与回归记录（旧工作记忆已过保留期，见 Git 历史）
+- 2026-09-30 检查项与附件：dev 验收记录与 Git 交付边界（旧工作记忆已过保留期，见 Git 历史）
+- 2026-09-29 甘特、列表抽屉、检查项与附件验收进展（历史）（旧工作记忆已过保留期，见 Git 历史）
 
 - [架构记忆](../memory/architecture.md)
 - [进度记忆](../memory/progress.md)
